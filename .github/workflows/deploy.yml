@@ -23,8 +23,13 @@ jobs:
       - name: Build & push (linux/amd64)
         run: |
           IMAGE=${{ steps.ecr.outputs.registry }}/teams/u1-3/app:backend-${{ github.sha }}
-          docker buildx build --platform linux/amd64 -t "$IMAGE" --push .
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          # ECR 태그는 덮어쓸 수 없다(immutable). 같은 커밋을 다시 실행(Re-run)하면 이미 올린 이미지로 배포만 한다
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "이미지가 이미 있어 빌드를 건너뜁니다: $IMAGE"
+            exit 0
+          fi
+          docker buildx build --platform linux/amd64 -t "$IMAGE" --push .
       - name: Deploy
         run: |
           aws eks update-kubeconfig --name skala-us --region ap-northeast-2 --kubeconfig "$RUNNER_TEMP/kubeconfig"
