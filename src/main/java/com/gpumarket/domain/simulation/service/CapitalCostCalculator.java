@@ -27,7 +27,6 @@ final class CapitalCostCalculator {
   static Result calculate(
       List<CostItem> items,
       BigDecimal fx,
-      BigDecimal rate,
       int commonYears,
       BigDecimal commonResidual,
       boolean scenario) {
@@ -59,10 +58,9 @@ final class CapitalCostCalculator {
       BigDecimal salvage = item.residualValueUsd();
       if (years < 1 || years > 100 || salvage.signum() < 0 || salvage.compareTo(amount) > 0)
         fail(field + ".residualValueUsd", "내용연수는 1~100년, 잔존가치는 해당 취득비(USD) 이하여야 합니다.");
-      BigDecimal factor = factor(rate, years);
-      BigDecimal annual =
-          amount.subtract(salvage.divide(ONE.add(rate).pow(years, MC), MC)).multiply(factor, MC);
+      BigDecimal factor = factor(years);
       BigDecimal straight = amount.subtract(salvage).divide(BigDecimal.valueOf(years), MC);
+      BigDecimal annual = straight; // 금리를 넣지 않으므로 자본회수분 = 정액 감가상각
       recovery = recovery.add(annual, MC);
       depreciation = depreciation.add(straight, MC);
       residual = residual.add(salvage, MC);
@@ -77,12 +75,9 @@ final class CapitalCostCalculator {
               decimal(straight)));
     }
     if (!detailed) {
-      var factor = factor(rate, commonYears);
-      recovery =
-          total
-              .subtract(commonResidual.divide(ONE.add(rate).pow(commonYears, MC), MC))
-              .multiply(factor, MC);
+      var factor = factor(commonYears);
       depreciation = total.subtract(commonResidual).divide(BigDecimal.valueOf(commonYears), MC);
+      recovery = depreciation;
       assets.add(
           new CapitalAsset(
               null,
@@ -97,10 +92,8 @@ final class CapitalCostCalculator {
     return new Result(recovery, depreciation, residual, null, List.copyOf(assets), true);
   }
 
-  private static BigDecimal factor(BigDecimal rate, int years) {
-    if (rate.signum() == 0) return ONE.divide(BigDecimal.valueOf(years), MC);
-    var growth = ONE.add(rate).pow(years, MC);
-    return rate.multiply(growth, MC).divide(growth.subtract(ONE), MC);
+  private static BigDecimal factor(int years) {
+    return ONE.divide(BigDecimal.valueOf(years), MC);
   }
 
   private static String decimal(BigDecimal value) {

@@ -77,7 +77,6 @@ public class IrrSimulationService {
     }
     var warnings = new ArrayList<String>();
     warnings.add("SIMULATION_ONLY");
-    warnings.add("FINANCING_NOT_INCLUDED_IN_CASH_FLOW");
     warnings.add("TAX_AND_WORKING_CAPITAL_NOT_INCLUDED");
     if (!missing.isEmpty()) {
       warnings.add("INCOMPLETE_COST");
@@ -97,12 +96,7 @@ public class IrrSimulationService {
             assumptions.gpuCount(),
             money(costs.operating()),
             acquisition == null ? null : money(acquisition),
-            acquisition == null ? null : investment.compareTo(acquisition) != 0,
-            assumptions.interestRateType(),
-            assumptions.annualInterestRate() == null
-                ? null
-                : assumptions.annualInterestRate().toPlainString(),
-            false);
+            acquisition == null ? null : investment.compareTo(acquisition) != 0);
     boolean noMarket = "UNAVAILABLE".equals(market.reference().status());
     return new IrrSimulationResponseDto(
         noMarket ? "MARKET_REFERENCE_UNAVAILABLE" : target.status(),
@@ -128,10 +122,6 @@ public class IrrSimulationService {
       if (!costs.hasCost()) {
         throw invalid("items", "금액을 반영한 원가 항목이 하나 이상 필요합니다.");
       }
-      CostSimulationService.validateFinancing(
-          costs.items().get(ItemType.FINANCING),
-          input.assumptions().annualInterestRate(),
-          input.assumptions().interestRateType());
       return costs;
     } catch (CostInputException ex) {
       throw new CostInputException("costInput." + ex.field(), ex.getMessage(), ex.code());

@@ -1,6 +1,5 @@
 package com.gpumarket.domain.simulation.dto;
 
-import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.InterestRateType;
 import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.ItemType;
 import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.PricingMethod;
 import java.time.Instant;
@@ -32,9 +31,6 @@ public record CostSimulationResponseDto(
       int gpuCount,
       int depreciationYears,
       String utilization,
-      String annualInterestRateUsed,
-      InterestRateType interestRateType,
-      boolean interestWasProvided,
       String inputFxKrwPerUsd,
       String capitalRecoveryFactor,
       String acquisitionCostUsd,

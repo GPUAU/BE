@@ -6,7 +6,6 @@ import com.gpumarket.domain.market.service.MarketOfferService.ComparableGroup;
 import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto;
 import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.CostItem;
 import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.Currency;
-import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.InterestRateType;
 import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.ItemStatus;
 import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.ItemType;
 import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.MarketFilters;
@@ -43,8 +42,7 @@ public class CostSimulationService {
           ItemType.NETWORK_STORAGE,
           ItemType.RACK_FACILITY,
           ItemType.RENT,
-          ItemType.OPERATIONS,
-          ItemType.FINANCING);
+          ItemType.OPERATIONS);
   private static final Set<ItemType> CAPITAL_ITEMS =
       Set.of(
           ItemType.ACQUISITION,
@@ -98,23 +96,11 @@ public class CostSimulationService {
       throw invalid("items", "금액을 반영한 원가 항목이 하나 이상 필요합니다.");
     }
 
-    var loanRate = assumptions.annualInterestRate();
-    var rateType = assumptions.interestRateType();
-    validateFinancing(costs.items().get(ItemType.FINANCING), loanRate, rateType);
-
+    // 금리(금융비용)는 원가에 넣지 않는다. 자본회수분 = (취득비 − 잔존가치) ÷ 내용연수.
     var warnings = new ArrayList<String>();
-    BigDecimal usedRate = loanRate != null && hasCapital ? loanRate : ZERO;
-    if (loanRate == null) {
-      warnings.add("FINANCING_NOT_INCLUDED");
-    } else if (!hasCapital) {
-      warnings.add("FINANCING_WITHOUT_ACQUISITION");
-    }
     if (target.signum() < 0) warnings.add("NEGATIVE_TARGET_RATE");
 
     var missing = new ArrayList<>(costs.missing());
-    if (loanRate != null && !hasCapital && !missing.contains(ItemType.FINANCING)) {
-      missing.add(ItemType.FINANCING);
-    }
     if (request.electricity() != null) missing.remove(ItemType.ELECTRICITY);
     if (!missing.isEmpty()) warnings.add("INCOMPLETE_COST_MARGIN_MAY_BE_OVERSTATED");
 
@@ -122,7 +108,6 @@ public class CostSimulationService {
         CapitalCostCalculator.calculate(
             request.items(),
             request.inputFxKrwPerUsd(),
-            usedRate,
             assumptions.depreciationYears(),
             residual,
             scenario);
@@ -166,7 +151,7 @@ public class CostSimulationService {
         capitalResult.assetSpecific()
             ? "tco-asset-lives-2"
             : scenario ? "tco-draft-1-scenario" : "tco-draft-1",
-        "연 자본회수분 = 각 자산의 (취득비 − 잔존가치 현재가치) × CRF 합계. 정액 감가상각비는 별도 참고이며 중복 합산하지 않음. "
+        "연 자본회수분 = 각 자산의 (취득비 − 잔존가치) ÷ 내용연수 합계(정액). 금리(금융비용)는 원가에 넣지 않음. "
             + "시간 원가 = 기간 원가 ÷ 유료 GPU 시간. "
             + (pricing.method() == PricingMethod.REVENUE_MARGIN
                 ? "후보가 = 원가 ÷ (1 − 이익률)."
@@ -175,9 +160,6 @@ public class CostSimulationService {
             assumptions.gpuCount(),
             assumptions.depreciationYears(),
             assumptions.utilization().toPlainString(),
-            usedRate.toPlainString(),
-            !hasCapital ? InterestRateType.NOT_APPLIED : rateType,
-            loanRate != null,
             request.inputFxKrwPerUsd() == null ? null : request.inputFxKrwPerUsd().toPlainString(),
             crf == null ? null : decimal(crf, 12),
             decimal(acquisition, 6),
@@ -215,12 +197,13 @@ public class CostSimulationService {
     for (int i = 0; i < items.size(); i++) {
       var item = items.get(i);
       String field = "items[" + i + "]";
+      if (item.itemType() == ItemType.FINANCING) continue; // 예전 클라이언트 호환: 금리 항목은 무시
       if (byType.putIfAbsent(item.itemType(), item) != null) {
         throw invalid(field + ".itemType", "원가 항목이 중복되었습니다.");
       }
       index.put(item.itemType(), i);
       validateItem(item, field, scenario);
-      if (!reflected(item) || item.itemType() == ItemType.FINANCING) {
+      if (!reflected(item)) {
         continue;
       }
 
@@ -259,7 +242,7 @@ public class CostSimulationService {
   }
 
   private static void validateItem(CostItem item, String field, boolean scenario) {
-    if (item.itemType() == ItemType.FINANCING || !reflected(item)) {
+    if (!reflected(item)) {
       if (item.amount() != null || item.currency() != null || item.period() != null) {
         throw invalid(field + ".amount", "이 항목에는 금액·통화·기간을 입력할 수 없습니다.");
       }
@@ -288,29 +271,13 @@ public class CostSimulationService {
     for (var item : items.values()) {
       if (item.status() != ItemStatus.INCLUDED_IN_OTHER) continue;
       var parent = items.get(item.includedInItemType());
-      if (item.itemType() == ItemType.FINANCING
-          || parent == null
+      if (parent == null
           || !reflected(parent)
-          || parent.itemType() == ItemType.FINANCING
           || (item.itemType() == ItemType.ELECTRICITY && parent.period() == Period.ONE_TIME)) {
         throw invalid(
             "items[" + indexes.get(item.itemType()) + "].includedInItemType",
             "실제 금액을 반영한 상위 원가 항목을 지정하세요.");
       }
-    }
-  }
-
-  static void validateFinancing(CostItem item, BigDecimal rate, InterestRateType type) {
-    if (item == null || item.status() == ItemStatus.NOT_INCLUDED) {
-      if (rate != null || type != InterestRateType.NOT_APPLIED) {
-        throw invalid("assumptions.annualInterestRate", "금리를 쓰려면 금융 항목과 금리 종류를 입력하세요.");
-      }
-    } else if (rate == null
-        || (item.status() == ItemStatus.PUBLIC_SOURCE && type != InterestRateType.PUBLIC_BASE)
-        || (item.status() == ItemStatus.USER_INPUT
-            && type != InterestRateType.ACTUAL_LOAN
-            && type != InterestRateType.ASSUMED)) {
-      throw invalid("assumptions.annualInterestRate", "금융 항목의 상태와 금리 종류를 맞춰 입력하세요.");
     }
   }
 
@@ -441,11 +408,6 @@ public class CostSimulationService {
         .multiply(electricity.pue(), PRECISION)
         .multiply(electricity.krwPerKwh(), PRECISION)
         .divide(request.inputFxKrwPerUsd(), PRECISION);
-  }
-
-  private static BigDecimal capitalRecoveryFactor(BigDecimal rate, int years, BigDecimal growth) {
-    if (rate.signum() == 0) return ONE.divide(BigDecimal.valueOf(years), PRECISION);
-    return rate.multiply(growth, PRECISION).divide(growth.subtract(ONE), PRECISION);
   }
 
   private static BigDecimal margin(BigDecimal hourly, BigDecimal price) {

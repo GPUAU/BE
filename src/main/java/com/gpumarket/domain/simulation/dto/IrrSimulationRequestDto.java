@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.CostItem;
 import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.ExactInteger;
-import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.InterestRateType;
 import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.MarketFilters;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
@@ -64,12 +63,11 @@ public record IrrSimulationRequestDto(
       @JsonDeserialize(using = ExactInteger.class) @NotNull @Positive Integer gpuCount,
       @JsonDeserialize(using = ExactInteger.class) @NotNull @Positive @Max(100)
           Integer depreciationYears,
-      @NotNull @Positive @DecimalMax("1") @Digits(integer = 1, fraction = 8) BigDecimal utilization,
-      @PositiveOrZero @Digits(integer = 2, fraction = 8) BigDecimal annualInterestRate,
-      @NotNull InterestRateType interestRateType) {
+      @NotNull @Positive @DecimalMax("1") @Digits(integer = 1, fraction = 8)
+          BigDecimal utilization) {
     @JsonAnySetter
     void unsupported(String name, JsonNode value) {
-      rejectUnknown();
+      if (!CostSimulationRequestDto.LEGACY_INTEREST_FIELDS.contains(name)) rejectUnknown();
     }
   }
 

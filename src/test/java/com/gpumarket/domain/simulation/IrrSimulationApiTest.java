@@ -56,7 +56,7 @@ class IrrSimulationApiTest {
         .andExpect(jsonPath("$.result.resultStatus").value("OK"))
         .andExpect(jsonPath("$.result.assumptions.investmentBasis").value("ACQUISITION_DEFAULT"))
         .andExpect(jsonPath("$.result.assumptions.analysisYears").value(1))
-        .andExpect(jsonPath("$.result.assumptions.financingIncludedInCashFlow").value(false))
+        .andExpect(jsonPath("$.result.assumptions.financingIncludedInCashFlow").doesNotExist())
         .andExpect(
             jsonPath("$.result.candidateResults[0].cashFlows[0].amount").value("-100000.000000"))
         .andExpect(
@@ -265,7 +265,7 @@ class IrrSimulationApiTest {
       {"itemType":"ACQUISITION","status":"USER_INPUT","amount":"100000","currency":"USD","period":"ONE_TIME"},
       {"itemType":"OPERATIONS","status":"USER_INPUT","amount":"31400","currency":"USD","period":"YEAR"}
     ],
-    "assumptions": {"gpuCount":1,"depreciationYears":1,"utilization":"1","interestRateType":"NOT_APPLIED"}
+    "assumptions": {"gpuCount":1,"depreciationYears":1,"utilization":"1"}
   },
   "residualValue": "10000",
   "targetIrr": "0.10",

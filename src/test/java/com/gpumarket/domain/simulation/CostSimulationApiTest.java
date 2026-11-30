@@ -104,19 +104,54 @@ class CostSimulationApiTest {
   }
 
   @Test
-  void rejectsFinancingWithoutItsRateAndHiddenAgentFields() throws Exception {
-    var financing = example();
-    ((ArrayNode) financing.path("items"))
-        .addObject()
-        .put("itemType", "FINANCING")
-        .put("status", "USER_INPUT");
-    submit(financing)
-        .andExpect(status().isUnprocessableEntity())
-        .andExpect(jsonPath("$.errors[0].field").value("assumptions.annualInterestRate"));
+  void rejectsHiddenAgentFields() throws Exception {
     var unknown = example().put("message", "외부 전송");
     submit(unknown)
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+  }
+
+  @Test
+  void doesNotRequireOrWarnAboutFinancing() throws Exception {
+    var input = example();
+    var items = (ArrayNode) input.path("items");
+    for (var type : new String[] {"NETWORK_STORAGE", "RACK_FACILITY", "RENT"}) {
+      items
+          .addObject()
+          .put("itemType", type)
+          .put("status", "INCLUDED_IN_OTHER")
+          .put("includedInItemType", "OPERATIONS");
+    }
+    submit(input)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.result.costCompleteness").value("COMPLETE"))
+        .andExpect(jsonPath("$.result.missingItems").isEmpty())
+        .andExpect(jsonPath("$.result.warnings").isEmpty())
+        .andExpect(jsonPath("$.result.appliedAssumptions.interestWasProvided").doesNotExist());
+  }
+
+  @Test
+  void ignoresInterestSentByOlderClients() throws Exception {
+    var input = example();
+    ((ObjectNode) input.path("assumptions"))
+        .put("annualInterestRate", "0.1")
+        .put("interestRateType", "ASSUMED");
+    ((ArrayNode) input.path("items"))
+        .addObject()
+        .put("itemType", "FINANCING")
+        .put("status", "USER_INPUT");
+    submit(input)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.result.annualCost").value("114000.000000"))
+        .andExpect(jsonPath("$.result.missingItems[?(@ == 'FINANCING')]").isEmpty());
+  }
+
+  @Test
+  void interestRateApiIsGone() throws Exception {
+    mvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                "/api/v1/interest-rates/latest"))
+        .andExpect(status().is4xxClientError());
   }
 
   @Test
@@ -172,16 +207,9 @@ class CostSimulationApiTest {
   }
 
   @Test
-  void preservesMonthlyElectricityAndFinancingWithDifferentAssetLives() throws Exception {
+  void preservesMonthlyElectricityWithDifferentAssetLives() throws Exception {
     var input = assetExample();
-    ((ObjectNode) input.path("assumptions"))
-        .put("calendarMonth", "2028-02")
-        .put("annualInterestRate", "0.1")
-        .put("interestRateType", "ASSUMED");
-    ((ArrayNode) input.path("items"))
-        .addObject()
-        .put("itemType", "FINANCING")
-        .put("status", "USER_INPUT");
+    ((ObjectNode) input.path("assumptions")).put("calendarMonth", "2028-02");
     input.put("inputFxKrwPerUsd", "1000");
     input.putObject("electricity").put("itPowerKw", "10").put("pue", "1.2").put("krwPerKwh", "100");
     var result =
@@ -191,8 +219,7 @@ class CostSimulationApiTest {
             .andExpect(jsonPath("$.result.periodElectricityCost").value("835.200000"))
             .andReturn();
     var values = json.readTree(result.getResponse().getContentAsString()).path("result");
-    double expectedCapital =
-        400000 * .1 / (1 - Math.pow(1.1, -5)) + 140000 * .1 / (1 - Math.pow(1.1, -14));
+    double expectedCapital = 400000 / 5.0 + 140000 / 14.0;
     org.junit.jupiter.api.Assertions.assertEquals(
         expectedCapital,
         values.path("appliedAssumptions").path("annualCapitalRecoveryUsd").asDouble(),
@@ -234,7 +261,7 @@ class CostSimulationApiTest {
    {"itemType":"ACQUISITION","status":"USER_INPUT","amount":"400000","currency":"USD","period":"ONE_TIME"},
    {"itemType":"OPERATIONS","status":"USER_INPUT","amount":"34000","currency":"USD","period":"YEAR"},
    {"itemType":"MEMORY","status":"INCLUDED_IN_OTHER","includedInItemType":"ACQUISITION"}
- ],"assumptions":{"gpuCount":8,"depreciationYears":5,"utilization":"0.70","interestRateType":"NOT_APPLIED"},
+ ],"assumptions":{"gpuCount":8,"depreciationYears":5,"utilization":"0.70"},
  "pricing":{"method":"REVENUE_MARGIN","targetRate":"0.20"}}
 """);
   }
