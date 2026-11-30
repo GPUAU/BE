@@ -1,7 +1,9 @@
 package com.gpumarket.domain.simulation.service;
 
+import com.gpumarket.domain.simulation.dto.ContractPriceScenarioRequestDto;
 import com.gpumarket.domain.simulation.dto.MonteCarloForecastRequestDto;
 import com.gpumarket.domain.simulation.dto.MonteCarloPricingRequestDto;
+import com.gpumarket.domain.simulation.dto.MonteCarloResponseDtos.ContractPriceScenarios;
 import com.gpumarket.domain.simulation.dto.MonteCarloResponseDtos.Forecast;
 import com.gpumarket.domain.simulation.dto.MonteCarloResponseDtos.Metadata;
 import com.gpumarket.domain.simulation.dto.MonteCarloResponseDtos.Pricing;
@@ -12,6 +14,7 @@ import com.gpumarket.domain.simulation.montecarlo.MonteCarloJson.StrictFields;
 import com.gpumarket.domain.simulation.montecarlo.MonteCarloMarket;
 import com.gpumarket.domain.simulation.montecarlo.MonteCarloMarket.MarketHistory;
 import com.gpumarket.domain.simulation.montecarlo.MonteCarloPricing;
+import com.gpumarket.domain.simulation.montecarlo.MonteCarloScenario;
 import com.gpumarket.global.api.InvalidRequestException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -95,6 +98,36 @@ public class MonteCarloService {
     range("meanBlockLength", simulation.meanBlockLength(), 1, 24);
     range("jumpProbPerMonth", simulation.jumpProbPerMonth(), 0, 1);
     triangle("jumpSizeTri", simulation.jumpSizeTri(), -0.95, 0);
+  }
+
+  public ContractPriceScenarios contractPriceScenarios(ContractPriceScenarioRequestDto request) {
+    int months = request.termMonths();
+    range("basePrice", request.basePrice(), 0.01, 1_000);
+    triangle("dropMonthTri", request.dropMonthTri(), 0, 120);
+    triangle("dropSizeTri", request.dropSizeTri(), 0, 0.95);
+    range("riseProbability", request.riseProbability(), 0, 1);
+    triangle("riseSizeTri", request.riseSizeTri(), 0, 2);
+    range("noDropProbability", request.noDropProbability(), 0, 1);
+    range("volatilityScale", request.volatilityScale(), 0, 2);
+
+    var assumptions =
+        new MonteCarloScenario.Assumptions(
+            request.basePrice(),
+            months,
+            request.dropMonthTri(),
+            request.dropSizeTri(),
+            request.riseProbability(),
+            request.riseSizeTri(),
+            request.noDropProbability(),
+            request.volatilityScale());
+    var simulation =
+        new Simulation(request.nPaths(), request.seed(), 3.0, 0.0, List.of(0.0, 0.0, 0.0));
+    return calculate(
+        () ->
+            new ContractPriceScenarios(
+                metadata(request, simulation, months),
+                MonteCarloScenario.generate(
+                    assumptions, history.returns(), request.nPaths(), request.seed())));
   }
 
   private static void triangle(String field, List<Double> values, double min, double max) {

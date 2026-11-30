@@ -1,7 +1,9 @@
 package com.gpumarket.domain.simulation.controller;
 
+import com.gpumarket.domain.simulation.dto.ContractPriceScenarioRequestDto;
 import com.gpumarket.domain.simulation.dto.MonteCarloForecastRequestDto;
 import com.gpumarket.domain.simulation.dto.MonteCarloPricingRequestDto;
+import com.gpumarket.domain.simulation.dto.MonteCarloResponseDtos.ContractPriceScenarios;
 import com.gpumarket.domain.simulation.dto.MonteCarloResponseDtos.Forecast;
 import com.gpumarket.domain.simulation.dto.MonteCarloResponseDtos.Pricing;
 import com.gpumarket.domain.simulation.service.MonteCarloService;
@@ -33,6 +35,13 @@ public class MonteCarloController {
   @PostMapping("/api/v1/monte-carlo-pricing-simulations")
   public ApiResponse<Pricing> pricing(@Valid @RequestBody MonteCarloPricingRequestDto request) {
     return ApiResponse.success(service.pricing(request));
+  }
+
+  @Operation(summary = "장기 계약 기간 시장 단가 시나리오 경로 (신모델 공급에 따른 계단식 인하·선상승·인하 없음)")
+  @PostMapping("/api/v1/contract-price-scenarios")
+  public ApiResponse<ContractPriceScenarios> contractPriceScenarios(
+      @Valid @RequestBody ContractPriceScenarioRequestDto request) {
+    return ApiResponse.success(service.contractPriceScenarios(request));
   }
 
   @ExceptionHandler(MonteCarloService.CalculationInProgress.class)
