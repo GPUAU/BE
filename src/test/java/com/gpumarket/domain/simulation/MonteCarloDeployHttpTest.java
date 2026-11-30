@@ -30,7 +30,11 @@ class MonteCarloDeployHttpTest {
     var request = new HttpEntity<>("{}", headers);
 
     for (String path :
-        new String[] {"/api/v1/monte-carlo-forecasts", "/api/v1/monte-carlo-pricing-simulations"}) {
+        new String[] {
+          "/api/v1/monte-carlo-forecasts",
+          "/api/v1/monte-carlo-pricing-simulations",
+          "/api/v1/contract-price-scenarios"
+        }) {
       assertThat(http.postForEntity(path, request, String.class).getStatusCode())
           .isEqualTo(HttpStatus.FORBIDDEN);
     }

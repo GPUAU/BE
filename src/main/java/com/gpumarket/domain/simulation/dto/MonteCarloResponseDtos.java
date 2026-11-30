@@ -5,6 +5,7 @@ import com.gpumarket.domain.simulation.montecarlo.MonteCarloMarket.HistoryEviden
 import com.gpumarket.domain.simulation.montecarlo.MonteCarloMarket.HistoryPoint;
 import com.gpumarket.domain.simulation.montecarlo.MonteCarloMarket.MonthlyRange;
 import com.gpumarket.domain.simulation.montecarlo.MonteCarloPricing.PricingResult;
+import com.gpumarket.domain.simulation.montecarlo.MonteCarloScenario;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -39,4 +40,7 @@ public final class MonteCarloResponseDtos {
       Post12Trend post12Trend,
       List<MonthlyRange> monthly,
       PricingResult pricing) {}
+
+  public record ContractPriceScenarios(
+      Metadata metadata, List<MonteCarloScenario.ScenarioPath> paths) {}
 }
