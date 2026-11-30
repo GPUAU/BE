@@ -30,6 +30,10 @@ public record CostSimulationRequestDto(
     @Positive @Digits(integer = 12, fraction = 8) BigDecimal inputFxKrwPerUsd,
     @Valid MarketFilters marketFilters,
     @Valid Electricity electricity) {
+  /** 예전 클라이언트가 보내는 금리 필드. 금리는 원가에 넣지 않으므로 받기만 하고 무시한다. */
+  static final java.util.Set<String> LEGACY_INTEREST_FIELDS =
+      java.util.Set.of("annualInterestRate", "interestRateType");
+
   public enum ItemType {
     ACQUISITION,
     GPU,
@@ -38,6 +42,7 @@ public record CostSimulationRequestDto(
     RACK_FACILITY,
     RENT,
     OPERATIONS,
+    /** 예전 클라이언트 호환용. 금리는 원가에 넣지 않으므로 이 항목은 받기만 하고 무시한다. */
     FINANCING,
     ELECTRICITY,
     OTHER
@@ -59,13 +64,6 @@ public record CostSimulationRequestDto(
     ONE_TIME,
     MONTH,
     YEAR
-  }
-
-  public enum InterestRateType {
-    PUBLIC_BASE,
-    ACTUAL_LOAN,
-    ASSUMED,
-    NOT_APPLIED
   }
 
   public enum PricingMethod {
@@ -106,14 +104,12 @@ public record CostSimulationRequestDto(
       @JsonDeserialize(using = ExactInteger.class) @NotNull @Positive @Max(100)
           Integer depreciationYears,
       @NotNull @Positive @DecimalMax("1") @Digits(integer = 1, fraction = 8) BigDecimal utilization,
-      @PositiveOrZero @Digits(integer = 2, fraction = 8) BigDecimal annualInterestRate,
-      @NotNull InterestRateType interestRateType,
       @PositiveOrZero @Digits(integer = 16, fraction = 8) BigDecimal residualValueUsd,
       @Pattern(regexp = "[0-9]{4}-(0[1-9]|1[0-2])") String calendarMonth,
       @Pattern(regexp = "SCREEN_SCENARIO") String costProfile) {
     @JsonAnySetter
     void unsupported(String name, JsonNode value) {
-      rejectUnknown();
+      if (!LEGACY_INTEREST_FIELDS.contains(name)) rejectUnknown();
     }
   }
 

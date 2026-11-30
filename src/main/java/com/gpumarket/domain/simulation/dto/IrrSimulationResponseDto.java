@@ -1,6 +1,5 @@
 package com.gpumarket.domain.simulation.dto;
 
-import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.InterestRateType;
 import com.gpumarket.domain.simulation.dto.CostSimulationRequestDto.ItemType;
 import com.gpumarket.domain.simulation.dto.IrrSimulationRequestDto.MarketConstraint;
 import java.util.List;
@@ -31,10 +30,7 @@ public record IrrSimulationResponseDto(
       int gpuCount,
       String annualOperatingCost,
       String acquisitionCostUsd,
-      Boolean investmentDiffersFromAcquisition,
-      InterestRateType interestRateType,
-      String annualInterestRate,
-      boolean financingIncludedInCashFlow) {}
+      Boolean investmentDiffersFromAcquisition) {}
 
   public record CashFlow(int year, String amount) {}
 
