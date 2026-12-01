@@ -33,6 +33,15 @@ public class MonteCarloService {
           "분위수와 목표 IRR 달성 비율은 입력 가정과 생성된 표본을 기준으로 합니다.");
 
   private final MarketHistory history = MonteCarloMarket.loadSampleHistory();
+  // 장기계약 시나리오의 월별 등락 폭: GetDeploying 공개 B300 온디맨드 가격 이력(CC BY 4.0). 출처는 같은 폴더의 SOURCE.md
+  private static final String CONTRACT_HISTORY_RESOURCE =
+      "/montecarlo/b300-getdeploying-ondemand-monthly.csv";
+  private final MarketHistory contractHistory =
+      MonteCarloMarket.loadHistory(CONTRACT_HISTORY_RESOURCE);
+  private static final List<String> CONTRACT_WARNINGS =
+      List.of(
+          "월별 등락 폭은 GetDeploying 공개 B300 온디맨드 가격 이력(2025-12~2026-11, CC BY 4.0)에서 추세를 뺀 변화율입니다.",
+          "인하 시점·폭·확률은 입력 가정이며 예측값이 아닙니다.");
   private final Semaphore running = new Semaphore(1);
 
   public Forecast forecast(MonteCarloForecastRequestDto request) {
@@ -125,9 +134,9 @@ public class MonteCarloService {
     return calculate(
         () ->
             new ContractPriceScenarios(
-                metadata(request, simulation, months),
+                contractMetadata(request, simulation, months),
                 MonteCarloScenario.generate(
-                    assumptions, history.returns(), request.nPaths(), request.seed())));
+                    assumptions, contractHistory.returns(), request.nPaths(), request.seed())));
   }
 
   private static void triangle(String field, List<Double> values, double min, double max) {
@@ -143,6 +152,24 @@ public class MonteCarloService {
     if (!Double.isFinite(value) || value < min || value > max) {
       throw new InvalidRequestException(field + "의 허용 범위는 " + min + "~" + max + "입니다.");
     }
+  }
+
+  private Metadata contractMetadata(StrictFields request, Simulation simulation, int months) {
+    return new Metadata(
+        "B300",
+        false,
+        "getdeploying-b300-ondemand-2026-11",
+        LocalDate.of(2026, 11, 30),
+        contractHistory.historyHash(),
+        MonteCarloJson.configHash(request),
+        Instant.now(),
+        "java-monte-carlo-v2",
+        "USD/GPU-hour",
+        730,
+        simulation.seed(),
+        simulation.nPaths(),
+        months,
+        CONTRACT_WARNINGS);
   }
 
   private Metadata metadata(StrictFields request, Simulation simulation, int months) {
