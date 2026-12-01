@@ -59,7 +59,12 @@ public final class MonteCarloMarket {
   }
 
   public static MarketHistory loadSampleHistory() {
-    try (var source = MonteCarloMarket.class.getResourceAsStream(SAMPLE_RESOURCE)) {
+    return loadHistory(SAMPLE_RESOURCE);
+  }
+
+  /** 같은 형식(month,price_usd_per_gpu_hour)의 월별 가격 이력 리소스를 읽는다. */
+  public static MarketHistory loadHistory(String resource) {
+    try (var source = MonteCarloMarket.class.getResourceAsStream(resource)) {
       if (source == null) {
         throw new IllegalStateException("Missing Monte Carlo sample history");
       }

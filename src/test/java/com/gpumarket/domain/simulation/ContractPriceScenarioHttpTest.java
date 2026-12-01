@@ -34,6 +34,9 @@ class ContractPriceScenarioHttpTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     JsonNode result = response.getBody().path("result");
     assertThat(result.path("metadata").path("nPaths").asInt()).isEqualTo(200);
+    assertThat(result.path("metadata").path("isSample").asBoolean()).isFalse();
+    assertThat(result.path("metadata").path("datasetVersion").asText())
+        .isEqualTo("getdeploying-b300-ondemand-2026-11");
     JsonNode paths = result.path("paths");
     assertThat(paths.size()).isEqualTo(200);
     assertThat(paths.get(0).path("prices").size()).isEqualTo(61);

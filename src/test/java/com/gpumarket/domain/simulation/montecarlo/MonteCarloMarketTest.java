@@ -22,6 +22,17 @@ class MonteCarloMarketTest {
   }
 
   @Test
+  void loadsTheGetDeployingB300HistoryForContractScenarios() {
+    var history =
+        MonteCarloMarket.loadHistory("/montecarlo/b300-getdeploying-ondemand-monthly.csv");
+
+    assertThat(history.points()).hasSize(12);
+    assertThat(history.points().get(0).month()).isEqualTo("2025-12");
+    assertThat(history.lastPrice()).isEqualTo(9.5);
+    assertThat(history.returns()).hasSize(11);
+  }
+
+  @Test
   void matchesPythonPercentilesAndIncludesTiesAtTheCurrentPrice() {
     double[][] paths = {{1, 0.75}, {1, 1}, {1, 1}, {1, 2}};
 
