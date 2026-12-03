@@ -50,6 +50,37 @@ class ContractPriceScenarioHttpTest {
     assertThat(post(request(36, 50, "0.5")).getStatusCode().is4xxClientError()).isTrue();
   }
 
+  @Test
+  void usesTheChosenModelsPublicHistoryForMonthlyMoves() {
+    var b300 = post(withModel(request(36, 200, "0.5"), "B300")).getBody().path("result");
+    var h100 = post(withModel(request(36, 200, "0.5"), "h100")).getBody().path("result");
+    var b200 = post(withModel(request(36, 200, "0.5"), "B200")).getBody().path("result");
+
+    assertThat(h100.path("metadata").path("datasetVersion").asText())
+        .isEqualTo("getdeploying-h100-ondemand-2026-11");
+    assertThat(b200.path("metadata").path("datasetVersion").asText())
+        .isEqualTo("getdeploying-b200-ondemand-2026-11");
+    assertThat(h100.path("metadata").path("historyHash").asText())
+        .isNotEqualTo(b300.path("metadata").path("historyHash").asText());
+    // 같은 시드·가정이라도 모델 이력이 다르면 경로가 달라진다
+    assertThat(h100.path("paths").get(0).path("prices"))
+        .isNotEqualTo(b300.path("paths").get(0).path("prices"));
+  }
+
+  @Test
+  void defaultsToB300AndRejectsUnknownModels() {
+    var none = post(request(36, 200, "0.5")).getBody().path("result");
+    assertThat(none.path("metadata").path("datasetVersion").asText())
+        .isEqualTo("getdeploying-b300-ondemand-2026-11");
+    assertThat(post(withModel(request(36, 200, "0.5"), "A100")).getStatusCode().is4xxClientError())
+        .isTrue();
+  }
+
+  private static String withModel(String body, String model) {
+    return body.replace(
+        "\"volatilityScale\":0.5}", "\"volatilityScale\":0.5,\"model\":\"" + model + "\"}");
+  }
+
   private static String request(int months, int paths, String riseProbability) {
     return """
     {"basePrice":5.51,"termMonths":%d,"nPaths":%d,"seed":20261129,

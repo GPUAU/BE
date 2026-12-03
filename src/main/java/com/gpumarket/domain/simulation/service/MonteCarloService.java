@@ -19,6 +19,8 @@ import com.gpumarket.global.api.InvalidRequestException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
@@ -33,15 +35,25 @@ public class MonteCarloService {
           "분위수와 목표 IRR 달성 비율은 입력 가정과 생성된 표본을 기준으로 합니다.");
 
   private final MarketHistory history = MonteCarloMarket.loadSampleHistory();
-  // 장기계약 시나리오의 월별 등락 폭: GetDeploying 공개 B300 온디맨드 가격 이력(CC BY 4.0). 출처는 같은 폴더의 SOURCE.md
-  private static final String CONTRACT_HISTORY_RESOURCE =
-      "/montecarlo/b300-getdeploying-ondemand-monthly.csv";
-  private final MarketHistory contractHistory =
-      MonteCarloMarket.loadHistory(CONTRACT_HISTORY_RESOURCE);
-  private static final List<String> CONTRACT_WARNINGS =
-      List.of(
-          "월별 등락 폭은 GetDeploying 공개 B300 온디맨드 가격 이력(2025-12~2026-11, CC BY 4.0)에서 추세를 뺀 변화율입니다.",
-          "인하 시점·폭·확률은 입력 가정이며 예측값이 아닙니다.");
+  // 장기계약 시나리오의 월별 등락 폭: GetDeploying 공개 온디맨드 가격 이력(CC BY 4.0), 모델별. 출처는 같은 폴더의 SOURCE.md
+  private static final String DEFAULT_CONTRACT_MODEL = "B300";
+  private final Map<String, MarketHistory> contractHistories =
+      Map.of(
+          "H100",
+              MonteCarloMarket.loadHistory("/montecarlo/h100-getdeploying-ondemand-monthly.csv"),
+          "B200",
+              MonteCarloMarket.loadHistory("/montecarlo/b200-getdeploying-ondemand-monthly.csv"),
+          "B300",
+              MonteCarloMarket.loadHistory("/montecarlo/b300-getdeploying-ondemand-monthly.csv"));
+
+  private static List<String> contractWarnings(String model) {
+    return List.of(
+        "월별 등락 폭은 GetDeploying 공개 "
+            + model
+            + " 온디맨드 가격 이력(2025-12~2026-11, CC BY 4.0)에서 추세를 뺀 변화율입니다.",
+        "인하 시점·폭·확률은 입력 가정이며 예측값이 아닙니다.");
+  }
+
   private final Semaphore running = new Semaphore(1);
 
   public Forecast forecast(MonteCarloForecastRequestDto request) {
@@ -129,12 +141,14 @@ public class MonteCarloService {
             request.riseSizeTri(),
             request.noDropProbability(),
             request.volatilityScale());
+    String model = contractModel(request.model());
+    MarketHistory contractHistory = contractHistories.get(model);
     var simulation =
         new Simulation(request.nPaths(), request.seed(), 3.0, 0.0, List.of(0.0, 0.0, 0.0));
     return calculate(
         () ->
             new ContractPriceScenarios(
-                contractMetadata(request, simulation, months),
+                contractMetadata(request, simulation, months, model, contractHistory),
                 MonteCarloScenario.generate(
                     assumptions, contractHistory.returns(), request.nPaths(), request.seed())));
   }
@@ -154,11 +168,27 @@ public class MonteCarloService {
     }
   }
 
-  private Metadata contractMetadata(StrictFields request, Simulation simulation, int months) {
+  private String contractModel(String model) {
+    if (model == null || model.isBlank()) {
+      return DEFAULT_CONTRACT_MODEL;
+    }
+    String key = model.strip().toUpperCase(Locale.ROOT);
+    if (!contractHistories.containsKey(key)) {
+      throw new InvalidRequestException("model은 H100, B200, B300 중 하나로 입력하세요.");
+    }
+    return key;
+  }
+
+  private Metadata contractMetadata(
+      StrictFields request,
+      Simulation simulation,
+      int months,
+      String model,
+      MarketHistory contractHistory) {
     return new Metadata(
-        "B300",
+        model,
         false,
-        "getdeploying-b300-ondemand-2026-11",
+        "getdeploying-" + model.toLowerCase(Locale.ROOT) + "-ondemand-2026-11",
         LocalDate.of(2026, 11, 30),
         contractHistory.historyHash(),
         MonteCarloJson.configHash(request),
@@ -169,7 +199,7 @@ public class MonteCarloService {
         simulation.seed(),
         simulation.nPaths(),
         months,
-        CONTRACT_WARNINGS);
+        contractWarnings(model));
   }
 
   private Metadata metadata(StrictFields request, Simulation simulation, int months) {
