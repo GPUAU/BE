@@ -1,8 +1,113 @@
-# GPU 시장가격 서비스 백엔드
+# GPUAU BE — GPU 시장가격·원가 계산 API
 
-GPU 시장가격 서비스의 Spring 백엔드다.
+GPUAU 서비스의 Spring 백엔드다. 수집된 GPU 공개 가격을 조회·비교하는 API와, 원가·후보 판매가·IRR·몬테카를로
+시뮬레이션처럼 가격 판단에 쓰는 **단일 계산 공식**을 제공한다. FE 화면과 AI의 원가 검토 에이전트(cost-agent)가 이 API를 호출한다.
 
-Java 17, Spring Boot 3.3.7, Gradle 8.12.1, PostgreSQL 16 이상을 사용한다.
+> 서비스 전체 개요·아키텍처·팀 구성은 [GPUAU 조직 README](https://github.com/GPUAU)를 참고한다.
+
+## 기술 스택
+
+| 구분 | 내용 |
+| --- | --- |
+| 언어·프레임워크 | Java 17, Spring Boot 3.3.7 (Web, Data JPA, Security, Actuator), springdoc(Swagger) |
+| 빌드 | Gradle 8.12.1, Google Java Format 1.25.2 |
+| DB | PostgreSQL 16 이상 (배포: AWS RDS PostgreSQL 18). 스키마는 [AI/collector](https://github.com/GPUAU/AI/tree/main/collector)가 소유 |
+| 외부 API | 한국수출입은행 환율 |
+| 배포 | Docker → AWS ECR → EKS(`u1-3`), Prometheus 지표(ServiceMonitor) |
+
+## 주요 기능
+
+| 도메인 | 기능 | 대표 API |
+| --- | --- | --- |
+| catalog | 사업자·GPU 모델·상품·리전, 필터 선택지 | `GET /api/v1/catalog` |
+| market | 오퍼 목록·상세, 동일 조건 시장 요약, 상품별 계약(온디맨드·스팟·약정) 할인율 | `GET /api/v1/market/offers`, `/summaries`, `/products/{id}/contracts` |
+| market | 가격 이력, 가격·상태 변화, 관측 원문·출처, 가격 확보 상태 | `GET /api/v1/market/price-histories`, `/changes`, `/observations/{id}`, `/availability-records` |
+| exchange | 최신 USD/KRW 환율, 사용자 환율 가상 환산 | `GET /api/v1/exchange-rates/latest`, `POST /api/v1/exchange-rate-simulations` |
+| simulation | 원가·후보 판매가 계산 (원가 검토 에이전트도 사용) | `POST /api/v1/cost-simulations` |
+| simulation | 현금흐름·IRR·목표 판매가 | `POST /api/v1/irr-simulations` |
+| simulation | 데이터센터 원가 모델 | `POST /api/v1/data-center-simulations` |
+| simulation | 몬테카를로 가격 범위, 목표 IRR 기준 판매가, 장기계약 시나리오 | `POST /api/v1/monte-carlo-forecasts`, `/monte-carlo-pricing-simulations`, `/contract-price-scenarios` |
+| collection | 수집 실행 이력, 운영 경고 | `GET /api/v1/operations/collection-runs`, `/operations/alerts` |
+| agent | 공개 가격 질의(세션 유지), 세션 종료 | `POST /api/v1/agent-messages`, `DELETE /api/v1/agent-sessions/{id}` |
+
+응답은 공통 형식 `{isSuccess, code, message, result, meta}`를 쓴다. 요청·응답 상세는 아래 [API 상세](#api-상세)와 Swagger UI에서 확인한다.
+
+## 디렉터리 구조
+
+```text
+BE/
+├── src/main/java/com/gpumarket/
+│   ├── GpuMarketApplication.java
+│   ├── domain/                     # 도메인마다 controller · service · repository · dto
+│   │   ├── catalog/                # 사업자·GPU·상품·계약 조건
+│   │   ├── market/                 # 가격 관측·비교·추이·원문 근거
+│   │   ├── exchange/               # 환율 조회·원화 환산, collector/(한국수출입은행 1회 수집)
+│   │   ├── simulation/             # 원가·IRR·데이터센터 계산, montecarlo/(몬테카를로 엔진)
+│   │   ├── collection/             # 수집 실행 이력·운영 경고 조회 (수집 자체는 AI/collector)
+│   │   └── agent/                  # 공개 가격 질의 세션
+│   └── global/                     # 공통 응답·예외(api/), 보안 설정(Local·Deploy SecurityConfig)
+├── src/main/resources/
+│   ├── application.yml             # 공통 (기본 프로필 local, ddl-auto=validate, actuator)
+│   ├── application-local.yml       # 127.0.0.1 바인딩, Swagger 활성화
+│   ├── application-deploy.yml      # RDS 연결, 관리 포트 8081
+│   └── montecarlo/                 # 몬테카를로용 GPU 월별 가격 이력(CSV)과 출처
+├── src/test/                       # 도메인별 테스트, 몬테카를로 Python 일치 검증 픽스처
+├── scripts/
+│   ├── collect_exchange_rate.py    # 환율 1회 수집
+│   ├── live_api_smoke.py           # 로컬 API 연동 스모크 테스트
+│   └── generate_monte_carlo_parity_fixture.py
+├── k8s/                            # backend.yaml(Deployment·Service), backend-servicemonitor.yaml
+├── Dockerfile · build.gradle · .env.example
+└── .github/workflows/              # ci.yml(PR 검사), deploy.yml(main → EKS)
+```
+
+## 실행 방법
+
+### 준비
+
+- JDK 17
+- PostgreSQL 16 이상과 ERD 스키마. 가장 쉬운 방법은 [AI 저장소](https://github.com/GPUAU/AI)의 로컬 DB(`docker compose up -d`, `127.0.0.1:5435`, DB `gpu_erd`)를 띄우고 collector로 스키마를 만들거나(`python -m gpu_collector.erd init`) 팀 공용 덤프를 복원하는 것이다.
+
+### 실행
+
+Spring은 `.env`를 자동으로 읽지 않으므로 환경 변수를 직접 넣는다(이름은 `.env.example` 참고).
+
+```bash
+export DATABASE_URL=jdbc:postgresql://127.0.0.1:5435/gpu_erd
+export DATABASE_USER=postgres
+export DATABASE_PASSWORD=postgres
+./gradlew bootRun
+```
+
+- 프로필을 지정하지 않으면 `local`로 실행되고 `127.0.0.1:8080`에 바인딩된다. 포트는 `SERVER_PORT`로 바꾼다.
+- Swagger UI: http://127.0.0.1:8080/swagger-ui/index.html (local 프로필에서만)
+- 테이블이 없는 DB에서는 요청이 `DATA_UNAVAILABLE`로 응답한다.
+- FE를 함께 띄울 때는 FE의 `GPU_SPRING_BASE_URL`을 이 주소로 맞춘다.
+
+| 환경 변수 | 용도 |
+| --- | --- |
+| `DATABASE_URL` · `DATABASE_USER` · `DATABASE_PASSWORD` | 로컬 DB 접속 (JDBC URL) |
+| `SERVER_PORT` | 서버 포트 (기본 8080) |
+| `SPRING_PROFILES_ACTIVE` | `local`(기본) / `deploy` |
+| `RDS_JDBC_URL` · `RDS_USERNAME` · `RDS_PASSWORD` | 배포 DB (Kubernetes Secret으로 주입) |
+| `KOREAEXIM_EXCHANGE_API_KEY` | 환율 수집 스크립트 |
+
+### 테스트
+
+```bash
+./gradlew test                    # 테스트
+./gradlew check                   # 서식 검사 + 테스트
+python3 scripts/live_api_smoke.py # 실행 중인 로컬 서버에 실제 요청 (예제 데이터 필요)
+```
+
+## 배포
+
+| 워크플로 | 시점 | 내용 |
+| --- | --- | --- |
+| `ci.yml` | `main` 대상 PR | `./gradlew check`(서식 검사·테스트), Docker 빌드(푸시 없음) |
+| `deploy.yml` | `main` push | 이미지 빌드 → ECR `teams/u1-3/app:backend-<sha>` → `k8s/backend.yaml` 적용 → rollout 확인 |
+
+배포 환경은 `SPRING_PROFILES_ACTIVE=deploy`로 RDS를 쓰고 Swagger를 끈다. 자세한 설정은 아래 [Kubernetes 배포 설정](#kubernetes-배포-설정)을 참고한다.
 
 <details>
 <summary>Java 코드 스타일과 자동 정리 방법</summary>
@@ -25,30 +130,11 @@ Java 17, Spring Boot 3.3.7, Gradle 8.12.1, PostgreSQL 16 이상을 사용한다.
 
 </details>
 
+---
+
+# API 상세
+
 환율·대출 금리 API 연동을 위한 키 이름은 `.env.example`에 준비되어 있다. 로컬 `.env`에 `KOREAEXIM_EXCHANGE_API_KEY`, `KOREAEXIM_LOAN_RATE_API_KEY`를 입력한다. 별도 발급 여부와 대출 금리 API 제공 범위는 연동 시 확인한다. 키를 입력해도 수집 기능이 자동 구현되지는 않는다.
-
-## 도메인 구조
-
-각 패키지의 `package-info.java`에서 역할을 확인한다. 실제 기능 개발 시 각 도메인 안에 controller, service, repository, dto, entity를 필요한 범위에서 추가한다. 공통 응답·예외는 global에 둔다.
-
-- catalog: 사업자·GPU·상품·계약 조건
-- market: 가격 관측·비교·추이·원문 근거
-- collection: 수집 상태와 운영 알림 조회 (수집 실행은 Python 배치)
-- exchange: 자동 환율 조회 및 원화 환산
-- simulation: 사용자 입력 기반 원가·후보가격과 현금흐름·IRR 계산
-- agent: FastAPI Agent 연동 및 공개 조회 도구 경계
-- global: 공통 응답·예외·설정
-
-## 실행
-
-JDK 17과 PostgreSQL이 필요하다. 활성 프로필을 지정하지 않으면 `application.yml`의 기본값에 따라 `local`로 실행한다. 배포 환경에서는 `SPRING_PROFILES_ACTIVE=deploy`를 명시한다.
-
-로컬 DB는 `DATABASE_URL`(JDBC URL), `DATABASE_USER`, `DATABASE_PASSWORD`로 연결한다. `.env.example`에 변수 이름이 있으며, Spring은 `.env`를 자동으로 읽지 않으므로 실행 환경에 값을 주입해야 한다. `ddl-auto=validate`로 스키마를 검증하며, 실행 전에 ERD 스키마를 준비한다.
-
-```sh
-./gradlew test
-./gradlew bootRun
-```
 
 ### 현재 구현: 카탈로그 조회
 
