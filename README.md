@@ -41,7 +41,7 @@ Java 17, Spring Boot 3.3.7, Gradle 8.12.1, PostgreSQL 16 이상을 사용한다.
 
 ## 실행
 
-JDK 17과 PostgreSQL이 필요하다. 활성 프로필을 지정하지 않으면 `application.yml`의 기본값에 따라 `local`로 실행한다. 배포 환경에서는 `SPRING_PROFILES_ACTIVE=deploy`를 명시한다.
+JDK 17과 PostgreSQL이 필요하다. JDK 17이 없으면(예: 21만 설치) Gradle이 JDK 17을 내려받아 쓴다(`settings.gradle`의 foojay 플러그인). FE·AI까지 한 번에 띄우려면 FE 저장소의 `local/README.md`를 따른다. 활성 프로필을 지정하지 않으면 `application.yml`의 기본값에 따라 `local`로 실행한다. 배포 환경에서는 `SPRING_PROFILES_ACTIVE=deploy`를 명시한다.
 
 로컬 DB는 `DATABASE_URL`(JDBC URL), `DATABASE_USER`, `DATABASE_PASSWORD`로 연결한다. `.env.example`에 변수 이름이 있으며, Spring은 `.env`를 자동으로 읽지 않으므로 실행 환경에 값을 주입해야 한다. `ddl-auto=validate`로 스키마를 검증하며, 실행 전에 ERD 스키마를 준비한다.
 
